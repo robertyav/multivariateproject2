@@ -5,7 +5,9 @@ editor: visual
 jupyter: python3
 bibliography: references.bib
 ---
+
 # Imports
+
 ```{python}
 from pathlib import Path
 import xarray as xr
@@ -17,7 +19,6 @@ from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import (
-    RBF,
     Matern,
     ConstantKernel,
     WhiteKernel
@@ -33,13 +34,29 @@ from sklearn.metrics import (
 
 # Data
 
-We observe sea surface temperature $W(s_i)$ in Europe at each observed longitude-latitude coordinate pair projected into the pan-European EPSG coordinate system in kilometers (km) (x,y) represented by location $s_i, i=1,2,...n.$ We assume the changing ocean temperatures can be represented approximately by a Gaussian Process, assuming constant mean $\mu(s)=\mu$ and a covariance kernel $K(x_i,x_j)$. We choose the Matern kernel as a potential covariance function due to its historical use estimating weather patterns in @donnelly2024forecasting. We note that in our dataset, there is disproportionate missingness in the Mediterranean compared to England, and disproportionate missingness in the coastal areas compared to purely ocean readings.
+We note that in our dataset, there is disproportionate missingness in the Mediterranean compared to England, and disproportionate missingness in the coastal areas compared to purely ocean readings.
+
 ```{python}
 # insert code for missing rate here
 ```
 
 # Methods
-For the covariance function, we choose to compare two variants of the Matern kernel, one with $\nu=1.5$ and one with $\nu=2.5$. The general Matern kernel is as follows: $$ k_{M}(x_i,x_j)=\frac{1}{\Gamma(\nu)2^{\nu-1}}(\frac{\sqrt{2\nu}}{l}d(x_i,x_j))^\nu K_\nu(\frac{\sqrt{2\nu}}{l}d(x_i,x_j)))$$
+
+We observe sea surface temperature (SST) in Europe at each observed longitude-latitude coordinate pair projected into the pan-European EPSG coordinate system in kilometers (km) (x,y) represented by a feature space $s$. We assume the changing sea surface temperatures can be represented approximately by a Gaussian Process
+
+$$
+W(s_i)\sim GP(\mu,K(s_i,s_j))
+$$
+
+$$
+SST(s_i)=W(s_i)+\epsilon_i
+$$
+
+with constant mean $\mu(s_i)=\mu$, covariance kernel $K(s_i,s_j)$, $i=1,2,\ldots,n$, and $\epsilon\sim N(0,\sigma_\epsilon^2)$ error. We choose the Matern kernel as a potential covariance function due to its historical use estimating weather patterns in @donnelly2024forecasting. For the covariance function, we choose to compare two variants of the Matern kernel, one with $\nu=1.5$ and one with $\nu=2.5$. The general Matern kernel is as follows:
+
+$$
+k_M(x_i,x_j)=\frac{1}{\Gamma(\nu)2^{\nu-1}}\left(\frac{\sqrt{2\nu}}{l}d(x_i,x_j)\right)^\nu K_\nu\left(\frac{\sqrt{2\nu}}{l}d(x_i,x_j)\right)
+$$
 
 where $\nu$ controls the smoothness of the resulting function,
 
@@ -49,13 +66,59 @@ $K_\nu()$ is a modified Bessel function, and
 
 $\Gamma()$ is the gamma function.
 
-We generate the full kernel using 
-$$K(x_i,x_j)=k_c*k_M(x_i,x_j)+k_W(x_i,x_j)$$
-where $k_c=\sigma^2_f$ is the constant kernel
+We generate the full kernel using
 
-and $k_W=\sigma^2\mathbf{1}\{s_1=s_2\}$ is the kernel representing Gaussian white noise.
+$$
+K(s_i,s_j)=k_c*k_M(s_i,s_j)+k_W(s_i,s_j)
+$$
 
-There are also two hyperparameters to estimate, the length scale $l$ and the signal variance $\sigma_f^2$. The length scale controls how quickly the covariance decays with distance, and the signal variance controls the overall variability of the process. We will use a simple train-test split to evaluate the performance of each model, using root mean squared error (RMSE), mean absolute error (MAE), and R-squared ($R^2$) as metrics. We will use maximum log-likelihood to estimate the parameters in the kernel. The method is implemented in @pedregosa2011scikit. 
+where $k_M$ is the Matern kernel,
+
+$k_c=\sigma_f^2$ is the constant kernel,
+
+and $k_W=\sigma^2\mathbf{1}\{s_i=s_j\}$ is the kernel representing Gaussian white noise.
+
+There are also two hyperparameters to estimate, the length scale $l$ and the signal variance $\sigma_f^2$. The length scale controls how quickly the covariance decays with distance, and the signal variance controls the overall variability of the process. We will use a simple train-test split to evaluate the performance of each model, using root mean squared error (RMSE), mean absolute error (MAE), and R-squared ($R^2$) as metrics. We will use maximum log-likelihood to estimate the parameters in the kernel. The method is implemented in @pedregosa2011scikit.
+
+We then fit three main model variants:
+
+1.  July-Averaged Gaussian Process Regression
+
+By averaging the month of July, we are able to reduce the number of observations to just one observation per sampled coordinate pair.
+
+$$
+SST(s_i)=W(s_i)+\epsilon
+$$
+
+$$
+s_i=(x_i,y_i)
+$$
+
+where $(x_i,y_i)$ are the EPSG-projected coordinates for the latitude and longitude.
+
+2.  Spatiotemporal Gaussian Process Regression
+
+$$
+SST(s_i)=W(s_i)+\epsilon
+$$
+
+$$
+s_i=(x_i,y_i,t_i)
+$$
+
+where $t_i$ is time, measured in days since first observation.
+
+3.  Spatiotemporal Gaussian Process Regression with Additional Environmental Variables
+
+$$
+SST(s_i)=W(s_i)+\epsilon
+$$
+
+$$
+s_i=(x_i,y_i,t_i,w_i,v_i)
+$$
+
+where $w_i$ is wind speed in $m/s$ and $v_i$ is water vapor in $kg/m^2$.
 
 ```{python}
 data_dir = Path(r"C:\Users\young\OneDrive\Desktop\School\math257\multivariateproject2\data")
@@ -63,40 +126,79 @@ nc_files = sorted(data_dir.glob("*.nc"))
 
 print(f"Found {len(nc_files)} files")
 
+def select_britain(ds):
+    if ds.lat[0] < ds.lat[-1]:
+        lat_slice = slice(49, 61)
+    else:
+        lat_slice = slice(61, 49)
+
+    return ds.sel(
+        lat=lat_slice,
+        lon=slice(-12, 4)
+    )
+
 ds = xr.open_mfdataset(
     nc_files,
     combine="by_coords",
+    preprocess=select_britain,
     parallel=True,
-    chunks={}).chunk({"time": 100})
+    chunks={"time": 100}
+)
 
 print(ds)
 print(ds.data_vars)
 print(ds.coords)
-```
-## Extracting Europe
-```{python}
-sst = ds["sea_surface_temperature"].isel(time=0)
 
-# Make sure latitude is ordered before slicing
+sst = ds["sea_surface_temperature"]
+
+valid_dates = sst.notnull().any(
+    dim=[d for d in sst.dims if d != "time"]
+)
+
+```
+
+## Extracting Europe (Great Britain for July)
+
+```{python}
+# Coarsen July observations, then retain grid cells with at least 20% coverage.
+july_sst = ds["sea_surface_temperature"].sel(
+    time=slice("2022-07-01", "2022-07-31T23:59:59")
+)
+coarse_sst = (
+    july_sst
+    .coarsen(lat=2, lon=2, boundary="trim")
+    .mean()
+    .compute()
+)
+
+min_coverage = 0.10
+sst_coverage = coarse_sst.notnull().mean(dim="time")
+eligible_sst = sst_coverage >= min_coverage
+sst = (
+    coarse_sst
+    .where(eligible_sst)
+    .mean(dim="time", skipna=True)
+)
+
 sst = sst.sortby("lat")
 
-europe_sst = sst.sel(
-    lat=slice(36, 61),
-    lon=slice(-10, 19)
-).compute()
+europe_sst = sst
 
 print(europe_sst.dims)
 print(europe_sst.shape)
 print(europe_sst.dtype)
 print("Valid values:", europe_sst.count().item())
+print("Eligible coarse locations:", int(eligible_sst.sum().item()))
+
+longitude = europe_sst.lon.values
+latitude = europe_sst.lat.values
+sst_values = europe_sst.values
 
 fig, ax = plt.subplots(figsize=(9, 6))
 
-sst_values = europe_sst.values
-
 im = ax.pcolormesh(
-    europe_sst.lon.values,
-    europe_sst.lat.values,
+    longitude,
+    latitude,
     sst_values,
     shading="auto",
     cmap="turbo"
@@ -106,7 +208,7 @@ fig.colorbar(im, ax=ax, label="Temperature (K)")
 
 ax.set_xlabel("Longitude")
 ax.set_ylabel("Latitude")
-ax.set_title("Sea-Surface Temperature: 36–61°N, 10°W–19°E")
+ax.set_title("Sea-Surface Temperature: 49–61°N, 12°W–4°E")
 
 plt.tight_layout()
 plt.savefig("europe_sst.png", dpi=150)
@@ -116,19 +218,12 @@ plt.close(fig)
 ```{python}
 # Create coordinate grids
 lon_grid, lat_grid = np.meshgrid(
-    europe_sst.lon.values,
-    europe_sst.lat.values
+    longitude,
+    latitude
 )
-
-sst_values = europe_sst.values
 
 # Remove missing observations
 valid = np.isfinite(sst_values)
-
-X = np.column_stack([
-    lat_grid[valid],
-    lon_grid[valid]
-])
 y = sst_values[valid]
 
 print("Number of valid observations:", len(y))
@@ -136,15 +231,15 @@ print("Number of valid observations:", len(y))
 ```
 
 ```{python}
-transformer = Transformer.from_crs(
+spatial_transformer = Transformer.from_crs(
     "EPSG:4326",
     "EPSG:3035",
     always_xy=True
 )
 
-x_meters, y_meters = transformer.transform(
-    X[:, 1],  # Longitude
-    X[:, 0]   # Latitude
+x_meters, y_meters = spatial_transformer.transform(
+    lon_grid[valid],
+    lat_grid[valid]
 )
 
 # Convert meters to kilometers
@@ -157,15 +252,15 @@ X_projected = np.column_stack([
 ```{python}
 rng = np.random.default_rng(1)
 
-n_samples = min(1000, len(y))
-
+#n_samples = min(1000, len(y)) # For testing smaller samples
+n_samples = len(y)
 sample_idx = rng.choice(
     len(y),
     size=n_samples,
     replace=False
 )
 
-X_sample = X[sample_idx]
+X_sample = X_projected[sample_idx]
 y_sample = y[sample_idx]
 
 # Split into training and testing data
@@ -177,86 +272,59 @@ X_train, X_test, y_train, y_test = train_test_split(
 )
 ```
 
-## Model 1: Matern Kernel 5/2
+## Spatial models: Matérn kernels
 
-$$$$
-```{python}
-kernel_matern_52 = (
-    ConstantKernel(1.0, (0.01, 100))
-    * Matern(length_scale=1.0, nu=2.5)
-    + WhiteKernel(noise_level=0.1)
-)
-
-gp_matern_52 = GaussianProcessRegressor(
-    kernel=kernel_matern_52,
-    normalize_y=True,
-    n_restarts_optimizer=2,
-    random_state=42
-)
-
-gp_matern_52.fit(X_train, y_train)
-
-print("Optimized Matern 5/2 kernel:")
-print(gp_matern_52.kernel_)
-
-```
-
-## Model 2: Matern Kernel 3/2
-$$k_{3/2}(x_i,x_j)=\frac{1}{\Gamma(\nu)2^{\nu-1}}(\frac{\sqrt{2\nu}}{l}d(x_i,x_j))^\nu K_\nu(\frac{\sqrt{2\nu}}{l}d(x_i,x_j))$$
-
-
-
+We compare the Matérn kernels with $\nu=2.5$ and $\nu=1.5$ using the same split.
 
 ```{python}
-kernel_matern = (
-    ConstantKernel(1.0, (0.01, 100))
-    * Matern(length_scale=1.0, nu=1.5)
-    + WhiteKernel(noise_level=0.1)
-)
+spatial_kernels = {
+    "Matern 5/2": (
+        ConstantKernel(1.0, (0.01, 100))
+        * Matern(length_scale=1.0, nu=2.5)
+        + WhiteKernel(noise_level=0.1)
+    ),
+    "Matern 3/2": (
+        ConstantKernel(1.0, (0.01, 100))
+        * Matern(length_scale=1.0, nu=1.5)
+        + WhiteKernel(noise_level=0.1)
+    )
+}
 
-gp_matern = GaussianProcessRegressor(
-    kernel=kernel_matern,
-    normalize_y=True,
-    n_restarts_optimizer=2,
-    random_state=42
-)
+spatial_predictions = {}
+for model_name, kernel in spatial_kernels.items():
+    model = GaussianProcessRegressor(
+        kernel=kernel,
+        normalize_y=True,
+        n_restarts_optimizer=2,
+        random_state=1
+    )
+    model.fit(X_train, y_train)
+    spatial_predictions[model_name] = model.predict(X_test)
+    print(f"Optimized {model_name} kernel:")
+    print(model.kernel_)
 
-gp_matern.fit(X_train, y_train)
-
-print("Optimized Matern kernel:")
-print(gp_matern.kernel_)
-
-```
-
-```{python}
-# Predictions on testing observations
-y_pred_matern_52 = gp_matern_52.predict(X_test)
-y_pred_matern_32 = gp_matern.predict(X_test)
-
-results = pd.DataFrame({
-    "Model": ["Matern 5/2", "Matern 3/2"],
-    "RMSE": [
-        np.sqrt(mean_squared_error(y_test, y_pred_matern_52)),
-        np.sqrt(mean_squared_error(y_test, y_pred_matern_32))
-    ],
-    "MAE": [
-        mean_absolute_error(y_test, y_pred_matern_52),
-        mean_absolute_error(y_test, y_pred_matern_32)
-    ],
-    "R2": [
-        r2_score(y_test, y_pred_matern_52),
-        r2_score(y_test, y_pred_matern_32)
-    ]
-})
+results = pd.DataFrame([
+    {
+        "Model": model_name,
+        "RMSE": np.sqrt(mean_squared_error(y_test, prediction)),
+        "MAE": mean_absolute_error(y_test, prediction),
+        "R2": r2_score(y_test, prediction)
+    }
+    for model_name, prediction in spatial_predictions.items()
+])
 
 print(results)
 ```
-
-
 
 Code was produced in @python3. File system navigation in pathlib [@vanrossum2009python]. Vector and data frame manipulation done with numpy [@harris2020array], xarray [@hoyer2017xarray], and pandas [@mckinney2010data]. Plotting done with matplotlib [@hunter2007matplotlib]. Data projection and transformation done with pyproj [@pyproj_software]. Train test split, model fitting, and model evaluation done in scikitlearn [@pedregosa2011scikit].
 
 # Results
 
-# References
+The optimized Matern 5/2 model uses a length scale of 147 and a noise level of 0.00227. The optimized Matern 3/2 model uses a length scale of 218 and a noise level of 0.000821.
 
+| Model | RMSE | MAE | R2 |
+|---|---:|---:|---:|
+| Matern 5/2 | 0.19894 | 0.128616 | 0.990241 |
+| Matern 3/2 | 0.19569 | 0.123734 | 0.990557 |
+
+# References
