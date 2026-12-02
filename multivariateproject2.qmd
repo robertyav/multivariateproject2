@@ -1,10 +1,13 @@
 ---
-title: "multivariateproject2Robert"
+title: "Sea Surface Temperature Modeling with Gaussian Process Regression"
+subtitle: "MATH 257 Project 2"
 format: pdf
 date: today
+date-format: long
 author: "Siling Guo, Robert Yav, Christie Ngo"
 editor: visual
 jupyter: python3
+number-sections: True
 bibliography: references.bib
 ---
 
@@ -167,7 +170,6 @@ if not nc_files:
         f"No NetCDF files found in {data_dir}. Place the project data files in this folder."
     )
 
-print(f"Found {len(nc_files)} files")
 
 def select_britain(ds):
     if ds.lat[0] < ds.lat[-1]:
@@ -231,15 +233,7 @@ sst = (
 )
 
 sst = sst.sortby("lat")
-
 europe_sst = sst
-
-print(europe_sst.dims)
-print(europe_sst.shape)
-print(europe_sst.dtype)
-print("Valid values:", europe_sst.count().item())
-print("Eligible coarse locations:", int(eligible_sst.sum().item()))
-
 longitude = europe_sst.lon.values
 latitude = europe_sst.lat.values
 sst_values = europe_sst.values
@@ -273,12 +267,10 @@ lon_grid, lat_grid = np.meshgrid(
     longitude,
     latitude
 )
-
 # Remove missing observations
 valid = np.isfinite(sst_values)
 y = sst_values[valid]
 
-print("Number of valid observations:", len(y))
 
 ```
 
@@ -307,8 +299,6 @@ X_projected = np.column_stack([
 #| echo: false
 #| cache: true
 rng = np.random.default_rng(1)
-
-#n_samples = min(1000, len(y)) # For testing smaller samples
 n_samples = len(y)
 sample_idx = rng.choice(
     len(y),
