@@ -41,41 +41,36 @@ from sklearn.metrics import (
 
 ```
 # Introduction
-With the rise of global warming, there is an increase in extreme weather events. For the past several summers, there have been repeated record-breaking summer heatwaves recorded all over the world. This has proven to be a major safety concern, especially in countries without the proper infrastructure to withstand the temperatures. A record-breaking heat wave hit Europe in the summer of 2022.[@europeanheatwaves2022]. We are interested in modeling the sea surface temperatures(SST) for that summer using Gaussian Process(GP) regression. GP regression is a probabilistic approach to modeling the unknown function from observed data. For spatial data, GP regression can be used to make predictions at unobserved locations by taking spatial covariance into account. By accounting for spatial covariance, GP regression is computationally expensive with large datasets. 
 
-To reduce the computation time, we focus our study on July in the sea areas of Great Britain. 
+With the rise of global warming, there is an increase in extreme weather events. For the past several summers, there have been repeated record-breaking summer heatwaves recorded all over the world. This has proven to be a major safety concern, especially in countries without the proper infrastructure to withstand the temperatures. We are interested in using Gaussian Process (GP) regression to predict sea surface temperatures during the historic heatwave in Europe in 2022. In a past hydrology study by collaborators from Hohai University and the University of Melbourne, Gaussian processes have yielded accurate prediction estimates for flood inundation [@Lu_Wang_Fraehr_Xiang_Wu_2025]. GP regression is a probabilistic approach to modeling unknown mean and covariance functions from observed data. For spatial data, GP regression can be used to make predictions at unobserved locations by taking spatial covariance into account. By accounting for spatial covariance, GP regression is computationally expensive with large datasets. 
 
-We use the AMSR2 satellite data to fit three GP models: a month-averaged spatial GP model, a spatiotemporal GP model, and a spatiotemporal GP model with environmental variables. For each model, we apply two covariance kernels: the 3/2 Matérn kernel and 5/2 Matérn kernel. We then compare the predictive performance of three models across two kernels. The results show that the month-averaged model performed the best, though its results are not comparable with those of the other models. Among spatiotemporal models, the 3/2 Matérn kernel with inclusion of environmental variables was the superior model. Besides, the 3/2 Matérn kernel consistently outperformed its 5/2 counterpart across all three models. 
+To reduce the computation time, we focus our study on July in the sea areas around Great Britain. We use the AMSR2 satellite data to fit three GP models: a month-averaged spatial GP model, a spatiotemporal GP model, and a spatiotemporal GP model with environmental variables. Two different covariance kernels, Matern 3/2 and Matern 5/2, were also compared for each model based on previous success in Lu et al.’s paper. Across all models, the Matern 3/2 kernel outperformed its counterpart in terms of R2, root mean squared error, and mean absolute error. The spatial month-averaged model performed the best overall; however, averaging the temperatures led to a narrow 10-degree Kelvin range. When considering the entire month, the spatiotemporal model with environmental factors only had a marginal improvement compared to those only considering spatial coordinates. 
 
-Section 2 describes the data. Section 3 outlines the GP regression modeling approach and prediction regions. Section 4 presents the results, and Section 5 interprets the findings, discusses limitations and next steps.
+Our study was largely restricted by a large computation and storage memory bottleneck associated with the covariance matrix used in Gaussian processes. These challenges significantly reduced the scope of our study; thus, we were unable to truly study temperature anomaly trends nor obtain the most granular results. Future areas of improvement include trying anisotropic kernels, sparse-matrix approximations for covariance, and nonparametric techniques, such as Bayes regression.
 
-# Data
+@sec-data describes the data. @sec-methods outlines the GP regression modeling approach and prediction regions. @sec-results presents the results, and @sec-discussion interprets the findings, discusses limitations and next steps.
 
-We used the AMSR2-REMSS-L3U-v8a dataset produced by Remote Sensing Systems (RSS) and downloaded from NASA's Physical Oceanography Distributed Active Archive Center (PO.DAAC) [@amsr2]. The original dataset provides global satellite data with 17 variables, including SST, environmental variables, auxiliary variables, and quality-control variables. It covers July 2012 to December 2022. The dataset has one temporal dimension (time in datetime format) and two spatial dimensions (latitude and longitude). The spatial resolution is $0.25^{\circ} \times 0.25^{\circ}$, with 1,036,800 grid cells globally.
 
-For our project, we initially selected data from the sea areas around Europe in 2022. However, the computation time was high. We also noted disproportionate missingness across the region. In most European sea areas, more than 20% of SST values were missing. In many coastal areas, nearly 100% were missing. Compared with other regions in Europe, the seas around Great Britain had fewer missing values. To reduce computation time and keep a higher proportion of valid SST, we reduced our spatial and temporal scope.
+# Data {#sec-data}
 
-Specifically, we focused on the sea areas around Great Britain in July 2022, during the peak of the heatwave. The region covers $49^{\circ}$N to $61^{\circ}$N in latitude and $12^{\circ}$W to $4^{\circ}$E in longitude. The response variable is SST (K). The predictors are latitude, longitude, time, water vapor (kg/m$^2$), and wind speed (m/s). There were 190,464 original observations. Each observation contains values for the three selected environmental variables at a given grid cell and a specific time point.
+We used the AMSR2-REMSS-L3U-v8a dataset produced by Remote Sensing Systems (RSS) and downloaded from NASA’s Physical Oceanography Distributed Active Archive Center (PO.DAAC) [@amsr2]. The original dataset provides global satellite data with 17 variables, including SST, environmental variables, auxiliary variables, and quality-control variables. It covers July 2012 to December 2022. The dataset has one temporal dimension (time in datetime format) and two spatial dimensions (latitude and longitude). The spatial resolution is 0.25° × 0.25°, with 1036800 grid cells globally.
+
+For our project, we initially considered data from water surrounding all of Europe in 2022. However, the computation time was high. We also noted disproportionate missingness across the region. In most European sea areas, more than 20% of SST values were missing. In many coastal areas, almost 100% were missing (@fig-missingtemp). Compared with other regions in Europe, the seas around Great Britain had much higher coverage. To reduce computation time and keep a higher proportion of valid SST, we reduced our spatial and temporal scope. 
+
+Specifically, we focused on the sea areas around Great Britain in July 2022, during the peak of the heatwave. The region covers 49°N to 61°N in latitude and 12°W to 4°E in longitude. The response variable is SST (K). The predictors are latitude, longitude, time, water vapor (kg/m²), and wind speed (m/s). There were 190464 original observations. Each observation contains values for the three selected environmental variables at a given grid cell and a specific time point.
+
 
 ## Data Preprocessing
 
-With the original spatial resolution, computation time was still high. @bulgin2016sampling noted that averaging SST data over defined areas can reduce the volume of data, though some spatial details are lost. So we used an upscaling method to reduce the data size. We divided the original $1 \times 1$ grid into $3 \times 3$ non-overlapping grid blocks. For each block, we averaged the available values to represent a new grid cell. The spatial resolution was reduced from $0.25^{\circ}$ to $0.75^{\circ}$.
-
-We first removed the observations with missing values in SST, wind speed, or water vapor.
-
-We then set a minimum joint coverage of 10% to filter out locations with very few valid observations, especially near the coast.
-
-To better calculate spatial and temporal distances, we transformed longitude and latitude into projected coordinates in kilometers and converted timestamps into numerical values in days since July 1.
-
-After preprocessing, 8,530 observations remained.
+We meticulously filtered and transformed the data for usability. With the original spatial resolution, computation time was still high. @bulgin2016sampling noted that averaging SST data over defined areas can reduce the volume of data, though some spatial details are lost. With this in mind, we used an upscaling method to reduce the data size. We divided the original 1×1 grid into 3×3 non-overlapping grid blocks. For each block, we averaged the available values to represent a new grid cell. This reduced the spatial resolution from 0.25° to 0.75°. We first removed the observations with missing values in SST, wind speed, or water vapor. We then set a minimum joint coverage of 10% to filter out locations with very few valid observations. In @fig-elligiblevalues, the red points represent grid cells with joint coverage below 10%, basically located near the coast. We filtered out these points and kept the blue points. To better calculate spatial and temporal distances, we projected our longitudinal and latitudinal data (European Petroleum Survey Group (ESPG) 4326) into distance (kilometers - km) using the ESPG 3035 reference system, and we converted timestamps into the number of days elapsed since July 1st (0 to 30). After preprocessing, 8530 observations remained.
 
 
-```{python}
-#| echo: false
-# insert code for missing rate here
-```
+![Percentage of Missing Temperature Measurements in Europe from May to Sept. 2022](figures/missingtemp.png){#fig-missingtemp width=70% fig-pos="H"}
 
-# Methods
+
+![Spatial Locations with 10%+ Coverage Used in Train/Test Split](figures/elligiblevalues.png){#fig-elligiblevalues width=70% fig-pos="H"}
+
+# Methods {#sec-methods}
 We split the data into a training set (80%) and a test set (20%) by spatial location. This method avoids including observations from the same spatial location in both sets. The training set (6,870 observations) was used to fit GP regression models. The test set (1,660 observations) was used to evaluate the predictive performance of the models at unobserved locations.
 
 We then standardized the predictors because they had different units and scales.
@@ -350,6 +345,7 @@ X_train, X_test, y_train, y_test = train_test_split(
 ```{python}
 #| echo: false
 #| cache: true
+#| message: false
 #| 
 spatial_kernels = {
     "Matern 5/2": (
@@ -380,8 +376,6 @@ for model_name, kernel in spatial_kernels.items():
     spatial_uncertainties[model_name] = np.sqrt(
         np.clip(np.diag(prediction_covariance), 0, None)
     )
-    print(f"Optimized {model_name} kernel:")
-    print(model.kernel_)
 
 results = pd.DataFrame([
     {
@@ -393,13 +387,25 @@ results = pd.DataFrame([
     for model_name, prediction in spatial_predictions.items()
 ])
 
-print(results)
 ```
 
 
-```{python}
+
+
+
+Code was produced in @python3. File system navigation in pathlib [@vanrossum2009python]. Vector and data frame manipulation done with numpy [@harris2020array], xarray [@hoyer2017xarray], and pandas [@mckinney2010data]. Plotting done with matplotlib [@hunter2007matplotlib]. Data projection and transformation done with pyproj [@pyproj_software]. Train test split, model fitting, and model evaluation done in scikitlearn [@pedregosa2011scikit].
+
+# Results {#sec-results}
+
+Our barplot of each model shows comparable results between each setup (@fig-julyavg & @fig-modelcomparison). Based on our evaluation metrics, we can see that the purely spatial model performed exceptionally well (@tbl-result). With a mean absolute error of 0.205 degrees Kelvin, we see that the Gaussian process model was able to accurately predict the average temperature of the month within a tight margin. The Matern 3/2 performed slightly better than the 5/2 kernel.
+
+When considering the temporal element, we see that adding environmental variables improves model performance. The additional information only decreased the mean absolute error by 0.008 degrees Kelvin, but the inclusion greatly complicates the covariance matrix. It implies most of the signal has been captured based on the spatial information. Again, the Matern 3/2 kernel outperformed its 5/2 counterpart for both models. This makes sense across all models that a lower smoothing parameter would be beneficial for our models since the data has already been aggregated in several ways. 
+
+```{python fig-julyavg}
 #| echo: false
 #| cache: true
+#| fig-cap: "Spatial Gaussian Process with Sea Surface Temperature Averaged over July"
+#| label: fig-julyavg
 
 metrics = ["RMSE", "MAE", "R2"]
 fig, axes = plt.subplots(1, len(metrics), figsize=(12, 4))
@@ -420,15 +426,24 @@ plt.close(fig)
 
 ```
 
+![Model Comparison between Spatiotemporal Gaussian Process and Spatiotemporal Gaussian Process with Environmental Variables](figures/modelcomparison2.png){#fig-modelcomparison width=100% fig-pos="H"}
 
-Code was produced in @python3. File system navigation in pathlib [@vanrossum2009python]. Vector and data frame manipulation done with numpy [@harris2020array], xarray [@hoyer2017xarray], and pandas [@mckinney2010data]. Plotting done with matplotlib [@hunter2007matplotlib]. Data projection and transformation done with pyproj [@pyproj_software]. Train test split, model fitting, and model evaluation done in scikitlearn [@pedregosa2011scikit].
+![Result Table of July Averaged GP, SpatioTemporal GP, and SpatioTemporal GP with Environmental Variables](figures/resulttable.png){#tbl-result width=70% fig-pos="H"}
 
-# Results
+Based on our evaluation metrics, we can see that the purely spatial model performed exceptionally well. With a mean absolute error of 0.205 degrees Kelvin, we see that the Gaussian Process model was able to accurately predict the average temperature of the month within a tight margin. The Matern 3/2 performed slightly better than the 5/2 kernel.
 
-# Discussion
+When considering the temporal element, we see that adding environmental variables improves model performance. The additional information only decreased the mean absolute error by 0.008 degrees Kelvin, but the inclusion greatly complicates the covariance matrix. It implies most of the signal has been captured based on the spatial information. Again, the Matern 3/2 kernel outperformed its 5/2 counterpart for both models. This makes sense across all models that a lower smoothing parameter would be beneficial for our models since the data has already been aggregated in several ways. 
+
+# Discussion {#sec-discussion}
+
+As seen with past motivational studies, Gaussian process regression is a viable technique for predicting sea surface temperatures. Conceptually, the method is appropriate for our dataset; however, there are many extensions required to improve the application. Our biggest bottlenecks were regarding the computation time of performing the Cholesky decomposition on the covariance matrix and the memory required to store this n by n matrix. This significantly reduced the scope of the question we were able to study. Observing only a month’s worth of temperature data is insufficient for truly predicting temperature anomalies. Our month-averaged model is also very high-level as the range of sea surface temperatures only had a spread of 10 degrees Kelvin. With all our models, we were unable to get precise, granular predictions due to reduced grid spacing. 
+
+In the future, we hope to try anisotropic kernels as well as sparse-matrix approximations to tackle the challenge of a demanding covariance matrix. Other nonparametric techniques, such as Bayes regression, may be better suited for modeling temperature anomalies. The models would be more meaningful if we are able to maintain granular data and observe over longer periods of time and space. 
+
 
 # Data Acknowledgement
 
 AMSR2 data are produced by Remote Sensing Systems and sponsored by NASA. Data are available at www.remss.com 
+
 
 # References
