@@ -16,13 +16,13 @@ We use the data from 2022 and focus on the marine areas around Europe to build a
 * Dr. Gao's lecture slides and associated code
 
 ### File Structure
-**project1.pdf:** is the final render of the project report
+**multivariateproject2.pdf:** is the final render of the project report
 
-**project1.qmd:** is the raw markdown and code of the project
+**multivariateproject2.qmd:** is the raw markdown and code of the project
 
 **references.bib:** contains the references
 
-**project1_cache/pdf, project1_files/figure-pdf:** contain figure and cache files for the render to reduce load times.
+**multivariateproject2/figures:** contain figure and cache files for the render to reduce load times.
 
 ### Data setup
 
